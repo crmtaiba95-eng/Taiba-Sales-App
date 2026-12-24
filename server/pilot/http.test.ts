@@ -28,3 +28,18 @@ test('HTTP API enforces local address, role tokens, input checks, idempotency an
  assert.equal((await fetch(base+'/legacy.html')).status,404);
  assert.equal((await fetch(base+'/api/v1/unknown',{headers:headers(tokens.audit)})).status,404);
 });
+
+test('enterprise HTTP master endpoints use server permissions, versioned snapshots and request replay',async t=>{
+ const db=new PilotStore(':memory:',undefined,'enterprise'),tokens=makeTokens(),server=pilotApp(db,tokens).listen(0,'127.0.0.1');
+ await once(server,'listening');t.after(async()=>{await new Promise<void>(r=>server.close(()=>r()));db.close()});
+ const address=server.address();assert.ok(address&&typeof address==='object');const base='http://127.0.0.1:'+address.port+'/api/v1/';
+ const headers=(token:string,k=randomUUID())=>({Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':k});
+ const input=JSON.stringify({action:'createRep',name:'HTTP-TEST'});
+ assert.equal((await fetch(base+'masters',{method:'POST',headers:headers(tokens.audit),body:input})).status,403);
+ assert.equal((await fetch(base+'masters',{method:'POST',headers:headers(tokens.dispatch),body:input})).status,403);
+ const k=randomUUID(),first=await fetch(base+'masters',{method:'POST',headers:headers(tokens.sales,k),body:input});assert.equal(first.status,200);const r=await first.json();
+ assert.deepEqual(await (await fetch(base+'masters',{method:'POST',headers:headers(tokens.sales,k),body:input})).json(),r);
+ const s=await (await fetch(base+'snapshot',{headers:headers(tokens.audit)})).json();
+ assert.equal(s.enterprise.representatives.filter((rep:any)=>rep.id===r.id).length,1);assert.equal(s.role,'audit');
+ const invalid=await fetch(base+'orders',{method:'POST',headers:headers(tokens.sales),body:JSON.stringify({customerId:'UNKNOWN',fuel:'مازوت',liters:1000})});assert.equal(invalid.status,404);
+});

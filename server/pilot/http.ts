@@ -32,6 +32,7 @@ export function pilotApp(store:PilotStore,tokens:Tokens,staticPath?:string){
  app.get('/api/v1/snapshot',(_req,res)=>res.json(store.snapshot(res.locals.role)));
  app.post('/api/v1/orders',(req,res)=>res.status(201).json(store.create(res.locals.role,req.get('Idempotency-Key'),req.body)));
  app.post('/api/v1/orders/:id/commands',(req,res)=>res.json(store.command(res.locals.role,req.get('Idempotency-Key'),req.params.id,req.body)));
+ app.post('/api/v1/masters',(req,res)=>res.json(store.master(res.locals.role,req.get('Idempotency-Key'),req.body)));
  app.use('/api',(_req,res)=>res.status(404).json({error:'المسار غير موجود.'}));
  if(staticPath){
   const dir=resolve(staticPath);

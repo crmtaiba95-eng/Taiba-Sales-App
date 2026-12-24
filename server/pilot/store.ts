@@ -1,31 +1,11 @@
 import {DatabaseSync} from 'node:sqlite';
-import {randomUUID,createHash} from 'node:crypto';
-import {fuels,canAct,canCreate,actualTotal,balance} from '../../src/pilot/contract.ts';
+import {randomUUID} from 'node:crypto';
+import {fuels,canAct,canCreate,actualTotal,balance,canMaster} from '../../src/pilot/contract.ts';
 import type {Order,Role,Stock,Price,Quote,Payment,AuditEvent,Snapshot,Action,State,Fuel} from '../../src/pilot/contract.ts';
 
-export class BusinessError extends Error {
- readonly status:number;
- constructor(status:number,message:string){super(message);this.status=status;this.name='BusinessError'}
-}
-const reject=(message:string,status=400):never=>{throw new BusinessError(status,message)};
-const record=(input:unknown):Record<string,unknown>=>{
- if(!input||typeof input!=='object'||Array.isArray(input))return reject('بيانات الطلب غير صحيحة.');
- return input as Record<string,unknown>;
-};
-const stringValue=(v:unknown,label:string,max=120):string=>{
- if(typeof v!=='string'||!v.trim()||v.trim().length>max||/[\u0000-\u001f\u007f]/u.test(v))return reject('حقل غير صالح: '+label);
- return v.trim().normalize('NFC');
-};
-const integer=(v:unknown,label:string,min:number,max:number):number=>{
- if(typeof v!=='number'||!Number.isSafeInteger(v)||v<min||v>max)return reject('قيمة غير صالحة: '+label);
- return v;
-};
-const keyValue=(v:unknown):string=>{
- if(typeof v!=='string'||!/^[a-zA-Z0-9_-]{16,100}$/.test(v))return reject('معرف العملية غير صحيح.');
- return v;
-};
-const canonical=(v:unknown):string=>Array.isArray(v)?'['+v.map(canonical).join(',')+']':v&&typeof v==='object'?'{' + Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical((v as Record<string,unknown>)[k])).join(',')+'}':JSON.stringify(v)??'null';
-const fingerprint=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
+export {BusinessError} from './validation.ts';
+import {reject,record,stringValue,integer,keyValue,fingerprint} from './validation.ts';
+import {Enterprise} from './enterprise.ts';
 const actions:Action[]=['submit','quote','accept','requote','reserve','dispatch','deliver','payment','close','cancel'];
 const statesSql="'draft','review','quoted','accepted','reserved','dispatch','delivered','closed','cancelled'";
 const schema=`
@@ -70,15 +50,18 @@ CREATE TRIGGER IF NOT EXISTS protect_orders_delete BEFORE DELETE ON orders BEGIN
 export class PilotStore {
  private db:DatabaseSync;
  private readonly clock:()=>Date;
- constructor(path:string,clock:()=>Date=()=>new Date()){
+ private readonly enterprise:Enterprise|null;
+ constructor(path:string,clock:()=>Date=()=>new Date(),mode:'pilot'|'enterprise'='pilot'){
   this.clock=clock;
   this.db=new DatabaseSync(path);
+  this.enterprise=mode==='enterprise'?new Enterprise(this.db):null;
+  const expected=mode==='enterprise'?2:1;
   try{
    this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
    this.tx(()=>{
     const v=Number((this.db.prepare('PRAGMA user_version').get() as {user_version:number}).user_version);
     const appId=Number((this.db.prepare('PRAGMA application_id').get() as {application_id:number}).application_id);
-    if((v!==0&&v!==1)||(v===1&&appId!==1413564752)||(v===0&&(appId!==0||this.db.prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get())))throw new Error('Not a TAIBA pilot database; refusing to initialize or modify it');
+    if((v!==0&&v!==expected)||(v===expected&&appId!==1413564752)||(v===0&&(appId!==0||this.db.prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get())))throw new Error('Not a TAIBA pilot database; refusing to initialize or modify it');
     if(v===0){
      this.db.exec(schema);
      const prices=[120,135,150], quantities=[65000,35000,35000];
@@ -86,7 +69,8 @@ export class PilotStore {
       this.db.prepare('INSERT INTO products VALUES (?,?,?)').run(fuels[i],prices[i],'PILOT-PRICE-1');
       this.db.prepare('INSERT INTO stock VALUES (?,?,0)').run(fuels[i],quantities[i]);
      }
-     this.db.exec('PRAGMA application_id=1413564752; PRAGMA user_version=1');
+     if(this.enterprise)this.enterprise.initialize(this.clock().toISOString());
+     this.db.exec('PRAGMA application_id=1413564752; PRAGMA user_version='+expected);
     }
    });
    this.db.exec('PRAGMA journal_mode=WAL;');
@@ -101,7 +85,7 @@ export class PilotStore {
   const row=this.db.prepare('SELECT * FROM orders WHERE id=?').get(id) as Order|undefined;
   return row?{...row}:reject('الطلب غير موجود.',404);
  }
- private runOnce(actor:Role,key:unknown,body:unknown,work:()=>Order):Order{
+ private runOnce<T>(actor:Role,key:unknown,body:unknown,work:()=>T):T{
   const k=keyValue(key),hash=fingerprint(body);
   return this.tx(()=>{
    const old=this.db.prepare('SELECT fingerprint,result FROM requests WHERE actor=? AND key=?').get(actor,k) as {fingerprint:string,result:string}|undefined;
@@ -117,13 +101,19 @@ export class PilotStore {
  create(actor:Role,key:unknown,input:unknown):Order{
   if(!canCreate(actor))return reject('لا صلاحية لإنشاء الطلب.',403);
   const b=record(input);
-  const client=stringValue(b.client,'العميل'),city=stringValue(b.city,'المنطقة'),fuel=b.fuel as Fuel;
+  const fuel=b.fuel as Fuel;
   if(!fuels.includes(fuel))return reject('صنف غير صالح.');
   const liters=integer(b.liters,'الكمية المطلوبة',500,250000);
   return this.runOnce(actor,key,{kind:'create',input:b},()=>{
    const now=this.clock().toISOString(),id='SO-'+randomUUID().toUpperCase();
-   this.db.prepare('INSERT INTO orders(id,client,city,fuel,liters,state,version,createdAt,updatedAt) VALUES(?,?,?,?,?,\'draft\',1,?,?)').run(id,client,city,fuel,liters,now,now);
-   const order=this.get(id);this.event(actor,'create',null,order,now,{fuel,liters});return order;
+   if(this.enterprise){
+    const c=this.enterprise.resolveOrder(b,fuel);
+    this.db.prepare("INSERT INTO orders(id,client,city,fuel,liters,state,version,createdAt,updatedAt,customerId,repId,repName,walletId) VALUES(?,?,?,?,?,'draft',1,?,?,?,?,?,?)").run(id,c.client,c.city,fuel,liters,now,now,c.customerId,c.repId,c.repName,c.walletId);
+   }else{
+    const client=stringValue(b.client,'العميل'),city=stringValue(b.city,'المنطقة');
+    this.db.prepare("INSERT INTO orders(id,client,city,fuel,liters,state,version,createdAt,updatedAt) VALUES(?,?,?,?,?,'draft',1,?,?)").run(id,client,city,fuel,liters,now,now);
+   }
+   const order=this.get(id);this.event(actor,'create',null,order,now,{fuel,liters,...(this.enterprise?{customerId:order.customerId,repId:order.repId,walletId:order.walletId}:{})});return order;
   });
  }
  command(actor:Role,key:unknown,id:string,input:unknown):Order{
@@ -161,25 +151,30 @@ export class PilotStore {
     case 'reserve':{
      const r=this.db.prepare('UPDATE stock SET reserved=reserved+? WHERE fuel=? AND onHand-reserved>=?').run(o.liters,o.fuel,o.liters);
      if(r.changes!==1)return reject('المخزون المتاح لا يكفي للحجز.',409);
-     o.state='reserved';detail={liters:o.liters};break;
+     const wallet=this.enterprise?.reserve(o,actor,now);
+     o.state='reserved';detail={liters:o.liters,...(wallet?{wallet}: {})};break;
     }
     case 'dispatch':{
-     o.dispatchRef=stringValue(b.reference,'مرجع مهمة التوزيع');o.state='dispatch';detail={reference:o.dispatchRef};break;
+     o.dispatchRef=stringValue(b.reference,'مرجع مهمة التوزيع');if(this.enterprise)o.dispatchRef=o.dispatchRef.toUpperCase();o.state='dispatch';
+     const fleet=this.enterprise?.dispatch(o,b,now);detail={reference:o.dispatchRef,...fleet};break;
     }
     case 'deliver':{
      const actual=integer(b.actualLiters,'الكمية الفعلية',1,o.liters);
      o.deliveryRef=stringValue(b.reference,'مرجع إثبات التسليم');
      const r=this.db.prepare('UPDATE stock SET onHand=onHand-?,reserved=reserved-? WHERE fuel=? AND reserved>=? AND onHand>=?').run(actual,o.liters,o.fuel,o.liters,actual);
      if(r.changes!==1)return reject('تعذر تسوية المخزون. راجع السجل.',409);
-     o.actualLiters=actual;o.state='delivered';detail={actualLiters:actual,releasedLiters:o.liters-actual,value:actualTotal(o),reference:o.deliveryRef};break;
+     o.actualLiters=actual;o.state='delivered';
+     const wallet=this.enterprise?.settle(o,actor,now);this.enterprise?.finish(o,now);
+     detail={actualLiters:actual,releasedLiters:o.liters-actual,value:actualTotal(o),reference:o.deliveryRef,...(wallet?{wallet}: {})};break;
     }
     case 'payment':{
      const amount=integer(b.amount,'مبلغ التحصيل',1,Math.max(0,balance(o)));
      if(b.method!=='cash'&&b.method!=='transfer')return reject('طريقة التحصيل غير صالحة.');
      const reference=stringValue(b.reference,'مرجع التحصيل').toUpperCase();
-     if(this.db.prepare('SELECT 1 FROM payments WHERE reference=?').get(reference))return reject('مرجع التحصيل مُسجّل مسبقًا.',409);
+     if(this.enterprise?this.enterprise.referenceUsed(reference):this.db.prepare('SELECT 1 FROM payments WHERE reference=?').get(reference))return reject('مرجع التحصيل مُسجّل مسبقًا.',409);
      const paymentId='RC-'+randomUUID().toUpperCase();
      this.db.prepare('INSERT INTO payments VALUES(?,?,?,?,?,?)').run(paymentId,id,amount,b.method,reference,now);
+     this.enterprise?.creditPayment(o,amount,actor,now,paymentId);
      o.paid+=amount;detail={paymentId,amount,method:b.method,reference};break;
     }
     case 'close':if(balance(o)!==0)return reject('لا يمكن الإقفال قبل تحصيل الرصيد بالكامل.',409);else{o.state='closed';break}
@@ -188,15 +183,22 @@ export class PilotStore {
      if(o.state==='reserved'){
       const r=this.db.prepare('UPDATE stock SET reserved=reserved-? WHERE fuel=? AND reserved>=?').run(o.liters,o.fuel,o.liters);
       if(r.changes!==1)return reject('تعذر تحرير الحجز.',409);
-      detail.releasedLiters=o.liters;
+      detail.releasedLiters=o.liters;const wallet=this.enterprise?.release(o,actor,now);if(wallet)detail.wallet=wallet;
      }
      o.state='cancelled';break;
     }
    }
-   const changed=this.db.prepare('UPDATE orders SET state=?,version=?,quoteRevision=?,unitPrice=?,quoteExpires=?,acceptanceRef=?,dispatchRef=?,deliveryRef=?,actualLiters=?,paid=?,updatedAt=? WHERE id=? AND version=?').run(o.state,o.version,o.quoteRevision,o.unitPrice,o.quoteExpires,o.acceptanceRef,o.dispatchRef,o.deliveryRef,o.actualLiters,o.paid,o.updatedAt,id,expectedVersion);
+   const args=[o.state,o.version,o.quoteRevision,o.unitPrice,o.quoteExpires,o.acceptanceRef,o.dispatchRef,o.deliveryRef,o.actualLiters,o.paid,o.updatedAt];
+   const changed=this.enterprise?this.db.prepare('UPDATE orders SET state=?,version=?,quoteRevision=?,unitPrice=?,quoteExpires=?,acceptanceRef=?,dispatchRef=?,deliveryRef=?,actualLiters=?,paid=?,updatedAt=?,walletCovered=? WHERE id=? AND version=?').run(...args,o.walletCovered??0,id,expectedVersion):this.db.prepare('UPDATE orders SET state=?,version=?,quoteRevision=?,unitPrice=?,quoteExpires=?,acceptanceRef=?,dispatchRef=?,deliveryRef=?,actualLiters=?,paid=?,updatedAt=? WHERE id=? AND version=?').run(...args,id,expectedVersion);
    if(changed.changes!==1)return reject('تعارض إصدار الطلب.',409);
    this.event(actor,action,original.state,o,now,detail);return o;
   });
+ }
+ master(actor:Role,key:unknown,input:unknown):{id:string}{
+  const b=record(input);
+  if(!this.enterprise)return reject('هذه الوحدة غير متاحة في الإصدار السابق.',404);
+  if(!canMaster(actor,String(b.action??'')))return reject('لا صلاحية لهذا الإجراء.',403);
+  return this.runOnce(actor,key,{kind:'master',input:b},()=>this.enterprise!.master(actor,b,this.clock().toISOString()));
  }
  snapshot(role:Role):Snapshot{
   // Consistent single-branch pilot snapshot; never use for multi-tenant production.
@@ -210,6 +212,7 @@ export class PilotStore {
     payments:this.db.prepare('SELECT * FROM payments ORDER BY createdAt DESC,id').all().map(row=>({...row})) as Payment[],
     audit:this.db.prepare('SELECT * FROM audit ORDER BY id DESC').all().map(row=>({...row})) as AuditEvent[],
    };
+   if(this.enterprise)data.enterprise=this.enterprise.snapshot();
    this.db.exec('COMMIT');return data;
   }catch(e){this.db.exec('ROLLBACK');throw e}
  }
