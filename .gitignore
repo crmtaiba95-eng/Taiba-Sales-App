@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# TAIBA isolated pilot - never commit local data or compiled output
+pilot-dist/
+.taiba-erp-pilot/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal

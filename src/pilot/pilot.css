@@ -1,0 +1,20 @@
+.pilot-login{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top right,#e1f2e7,#f3f6f4 62%)}
+.pilot-login-card{width:min(100%,440px);padding:32px;display:flex;flex-direction:column;gap:17px;text-align:center}
+.pilot-login-card>img{width:72px;height:72px;object-fit:contain;align-self:center}
+.pilot-login-card h1{font-size:24px;color:var(--brand);line-height:1.3}
+.pilot-login-card>p{color:var(--muted);margin-bottom:8px}
+.pilot-login-card form{text-align:right}
+.pilot-role{font-size:11px;font-weight:650;color:#16683c;background:#e8f5ec;border-radius:7px;padding:7px 10px;white-space:nowrap}
+.pilot-status-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:14px}
+.pilot-status-list>button,.pilot-status-list>div{background:#f6faf7;border:1px solid #e3ece5;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:11px;color:var(--ink);text-align:right;font-size:12px}
+.pilot-status-list>button:hover{border-color:var(--brand)}
+.pilot-status-list strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pilot-modal{width:min(680px,calc(100vw - 28px))}
+.pilot-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pilot-command{border:1px solid #cfe4d5;background:#f7fbf8;border-radius:12px;padding:14px}
+.pilot-record{display:flex;flex-direction:column;gap:6px;border:1px solid #e2eae4;border-radius:9px;padding:11px;overflow-wrap:anywhere}
+.pilot-record small,.audit-detail small{font-size:11px;color:var(--muted)}
+.audit-detail{display:flex;flex-direction:column;gap:5px;white-space:normal;min-width:120px;max-width:320px;overflow-wrap:anywhere}
+.id-full{overflow-wrap:anywhere;word-break:break-all;font-size:10px}
+.detail-grid dd{overflow-wrap:anywhere}
+@media(max-width:720px){.pilot-breadcrumb{display:none}.pilot-status-list{grid-template-columns:1fr}.pilot-role{padding:6px;font-size:10px}.pilot-login-card{padding:24px}.pilot-modal .modal-inner{padding:14px}}
