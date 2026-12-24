@@ -1,0 +1,883 @@
+{
+  "entities": {
+    "FuelPrice": {
+      "title": "FuelPrice",
+      "description": "Base wholesale fuel pricing and operational delivery fees managed by Operations Supervisors.",
+      "type": "object",
+      "properties": {
+        "fuelType": {
+          "type": "string",
+          "enum": ["mazot", "gas90", "gas95"],
+          "maxLength": 20
+        },
+        "nameAr": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "unitLabel": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "basePricePerLiter": {
+          "type": "number"
+        },
+        "minWholesaleLiters": {
+          "type": "number"
+        },
+        "emergencyFeeSyp": {
+          "type": "number"
+        },
+        "deliveryBaseFeeSyp": {
+          "type": "number"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fuelType",
+        "nameAr",
+        "unitLabel",
+        "basePricePerLiter",
+        "minWholesaleLiters",
+        "emergencyFeeSyp",
+        "deliveryBaseFeeSyp",
+        "updatedByUid",
+        "updatedByName",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "PriceAuditLog": {
+      "title": "PriceAuditLog",
+      "description": "Immutable audit trail recording who changed base fuel prices and when.",
+      "type": "object",
+      "properties": {
+        "fuelType": {
+          "type": "string",
+          "enum": ["mazot", "gas90", "gas95"],
+          "maxLength": 20
+        },
+        "fuelNameAr": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "previousPrice": {
+          "type": "number"
+        },
+        "newPrice": {
+          "type": "number"
+        },
+        "previousEmergencyFee": {
+          "type": "number"
+        },
+        "newEmergencyFee": {
+          "type": "number"
+        },
+        "previousDeliveryFee": {
+          "type": "number"
+        },
+        "newDeliveryFee": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "changedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "changedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "changedByEmail": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "changedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fuelType",
+        "fuelNameAr",
+        "previousPrice",
+        "newPrice",
+        "previousEmergencyFee",
+        "newEmergencyFee",
+        "previousDeliveryFee",
+        "newDeliveryFee",
+        "reason",
+        "changedByUid",
+        "changedByName",
+        "changedByEmail",
+        "changedAt"
+      ]
+    },
+    "SalesUser": {
+      "title": "SalesUser",
+      "description": "Authenticated sales representative or operations supervisor account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["supervisor", "sales_rep"],
+          "maxLength": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "region",
+        "phone",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SalesInvite": {
+      "title": "SalesInvite",
+      "description": "Pre-authorized sales team account invite created by supervisor before first Google sign-in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["supervisor", "sales_rep"],
+          "maxLength": 20
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "region",
+        "phone",
+        "active",
+        "createdByUid",
+        "createdAt"
+      ]
+    },
+    "WholesaleOrder": {
+      "title": "WholesaleOrder",
+      "description": "Full wholesale or emergency tanker order record with customer PII restricted to sales team.",
+      "type": "object",
+      "properties": {
+        "trackingNumber": {
+          "type": "string",
+          "pattern": "^WR-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["wholesale", "emergency"],
+          "maxLength": 20
+        },
+        "fuelType": {
+          "type": "string",
+          "enum": ["mazot", "gas90", "gas95"],
+          "maxLength": 20
+        },
+        "fuelNameAr": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quantityLiters": {
+          "type": "number"
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "requestedDeliveryAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "emergencyUrgency": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "customerCompany": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "customerNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "otpVerified": {
+          "type": "boolean"
+        },
+        "basePriceSnapshot": {
+          "type": "number"
+        },
+        "estimatedSubtotal": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "pricing",
+            "awaiting_approval",
+            "accepted",
+            "in_delivery",
+            "completed",
+            "rejected",
+            "revision_requested"
+          ],
+          "maxLength": 30
+        },
+        "assignedRepId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedRepName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "quoteTotalPrice": {
+          "type": "number"
+        },
+        "quoteDeliveryCost": {
+          "type": "number"
+        },
+        "quoteValidUntil": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "quoteSentAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteSentByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "clientActionType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "clientActionNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "clientActionAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackingNumber",
+        "orderType",
+        "fuelType",
+        "fuelNameAr",
+        "quantityLiters",
+        "city",
+        "address",
+        "lat",
+        "lng",
+        "requestedDeliveryAt",
+        "emergencyUrgency",
+        "customerName",
+        "customerCompany",
+        "customerPhone",
+        "customerNotes",
+        "otpVerified",
+        "basePriceSnapshot",
+        "estimatedSubtotal",
+        "status",
+        "assignedRepId",
+        "assignedRepName",
+        "quoteTotalPrice",
+        "quoteDeliveryCost",
+        "quoteValidUntil",
+        "quoteNotes",
+        "quoteSentAt",
+        "quoteSentByName",
+        "clientActionType",
+        "clientActionNote",
+        "clientActionAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderTracking": {
+      "title": "OrderTracking",
+      "description": "Non-PII order tracking and digital quotation approval projection accessible by exact tracking number.",
+      "type": "object",
+      "properties": {
+        "trackingNumber": {
+          "type": "string",
+          "pattern": "^WR-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["wholesale", "emergency"],
+          "maxLength": 20
+        },
+        "fuelType": {
+          "type": "string",
+          "enum": ["mazot", "gas90", "gas95"],
+          "maxLength": 20
+        },
+        "fuelNameAr": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quantityLiters": {
+          "type": "number"
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "requestedDeliveryAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "emergencyUrgency": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customerDisplayLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "basePriceSnapshot": {
+          "type": "number"
+        },
+        "estimatedSubtotal": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "pricing",
+            "awaiting_approval",
+            "accepted",
+            "in_delivery",
+            "completed",
+            "rejected",
+            "revision_requested"
+          ],
+          "maxLength": 30
+        },
+        "assignedRepName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "quoteTotalPrice": {
+          "type": "number"
+        },
+        "quoteDeliveryCost": {
+          "type": "number"
+        },
+        "quoteValidUntil": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "quoteSentAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "quoteSentByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "clientActionType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "clientActionNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "clientActionAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackingNumber",
+        "orderType",
+        "fuelType",
+        "fuelNameAr",
+        "quantityLiters",
+        "city",
+        "requestedDeliveryAt",
+        "emergencyUrgency",
+        "customerDisplayLabel",
+        "basePriceSnapshot",
+        "estimatedSubtotal",
+        "status",
+        "assignedRepName",
+        "quoteTotalPrice",
+        "quoteDeliveryCost",
+        "quoteValidUntil",
+        "quoteNotes",
+        "quoteSentAt",
+        "quoteSentByName",
+        "clientActionType",
+        "clientActionNote",
+        "clientActionAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderEvent": {
+      "title": "OrderEvent",
+      "description": "Timestamped order lifecycle audit event.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "pattern": "^WR-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "titleAr": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "detailsAr": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "status",
+        "titleAr",
+        "detailsAr",
+        "actorName",
+        "actorRole",
+        "createdAt"
+      ]
+    },
+    "OrderReminder": {
+      "title": "OrderReminder",
+      "description": "Shared sales team follow-up reminder linked to an order.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "pattern": "^WR-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "customerLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dueAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "normal"],
+          "maxLength": 16
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "assignedRepName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "customerLabel",
+        "dueAt",
+        "note",
+        "priority",
+        "done",
+        "assignedRepName",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomerCard": {
+      "title": "CustomerCard",
+      "description": "Automated corporate fuel card and electronic wallet managed by the Cards/Finance supervisor role.",
+      "type": "object",
+      "properties": {
+        "cardNumber": {
+          "type": "string",
+          "pattern": "^TC-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "customerCompany": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "walletType": {
+          "type": "string",
+          "enum": ["prepaid_cash", "liter_quota", "credit_limit"],
+          "maxLength": 24
+        },
+        "allowedFuelTypes": {
+          "type": "string",
+          "enum": ["all", "mazot", "gas90", "gas95"],
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "frozen", "suspended"],
+          "maxLength": 20
+        },
+        "balanceSyp": {
+          "type": "number"
+        },
+        "reservedSyp": {
+          "type": "number"
+        },
+        "creditLimitSyp": {
+          "type": "number"
+        },
+        "literBalance": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cardNumber",
+        "customerName",
+        "customerCompany",
+        "customerPhone",
+        "city",
+        "walletType",
+        "allowedFuelTypes",
+        "status",
+        "balanceSyp",
+        "reservedSyp",
+        "creditLimitSyp",
+        "literBalance",
+        "notes",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable financial ledger record for customer card wallet top-ups, order holds, settlements, releases, and adjustments.",
+      "type": "object",
+      "properties": {
+        "cardNumber": {
+          "type": "string",
+          "pattern": "^TC-[0-9]{2}-[0-9]{5}$",
+          "maxLength": 16
+        },
+        "customerLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["topup", "hold", "settle", "release", "refund", "adjustment"],
+          "maxLength": 20
+        },
+        "amountSyp": {
+          "type": "number"
+        },
+        "liters": {
+          "type": "number"
+        },
+        "balanceBeforeSyp": {
+          "type": "number"
+        },
+        "balanceAfterSyp": {
+          "type": "number"
+        },
+        "reservedBeforeSyp": {
+          "type": "number"
+        },
+        "reservedAfterSyp": {
+          "type": "number"
+        },
+        "orderRef": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "invoiceRef": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cardNumber",
+        "customerLabel",
+        "txType",
+        "amountSyp",
+        "liters",
+        "balanceBeforeSyp",
+        "balanceAfterSyp",
+        "reservedBeforeSyp",
+        "reservedAfterSyp",
+        "orderRef",
+        "invoiceRef",
+        "paymentMethod",
+        "note",
+        "createdByUid",
+        "createdByName",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/fuel_prices/{fuelId}": {
+      "schema": { "$ref": "#/entities/FuelPrice" },
+      "description": "Base fuel pricing catalog (mazot, gas90, gas95)."
+    },
+    "/price_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PriceAuditLog" },
+      "description": "Audit log for supervisor fuel price updates."
+    },
+    "/sales_users/{userId}": {
+      "schema": { "$ref": "#/entities/SalesUser" },
+      "description": "Sales team member and supervisor profiles."
+    },
+    "/sales_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/SalesInvite" },
+      "description": "Pre-authorized sales team invites managed by supervisors."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/WholesaleOrder" },
+      "description": "Full wholesale & emergency orders (PII isolated to sales team)."
+    },
+    "/orders/{orderId}/timeline/{eventId}": {
+      "schema": { "$ref": "#/entities/OrderEvent" },
+      "description": "Internal order timeline events."
+    },
+    "/order_tracking/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderTracking" },
+      "description": "Non-PII client tracking & digital quote approval projection."
+    },
+    "/order_tracking/{orderId}/timeline/{eventId}": {
+      "schema": { "$ref": "#/entities/OrderEvent" },
+      "description": "Client-facing timeline events for tracking number."
+    },
+    "/order_reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/OrderReminder" },
+      "description": "Shared sales team follow-up reminders linked to wholesale and fast-track orders."
+    },
+    "/customer_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/CustomerCard" },
+      "description": "Automated fuel cards and customer electronic wallets (supervisor write, sales team read)."
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable financial ledger entries for customer card wallets."
+    }
+  }
+}

@@ -1,0 +1,598 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 150 && !id.matches('.*/.*');
+    }
+
+    function isValidTrackingId(id) {
+      return id is string && id.size() <= 16 && id.matches('^WR-[0-9]{2}-[0-9]{5}$');
+    }
+
+    function isValidCardId(id) {
+      return id is string && id.size() <= 16 && id.matches('^TC-[0-9]{2}-[0-9]{5}$');
+    }
+
+    function isValidFuelId(id) {
+      return id in ['mazot', 'gas90', 'gas95'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedSupervisor() {
+      return isVerifiedUser() && request.auth.token.email == 'crmtaiba95@gmail.com';
+    }
+
+    function hasSalesUserDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/sales_users/$(request.auth.uid));
+    }
+
+    function salesUserData() {
+      return get(/databases/$(database)/documents/sales_users/$(request.auth.uid)).data;
+    }
+
+    function isSupervisor() {
+      return isBootstrappedSupervisor() || (hasSalesUserDoc() && salesUserData().active == true && salesUserData().role == 'supervisor');
+    }
+
+    function isSalesTeam() {
+      return isBootstrappedSupervisor() || (hasSalesUserDoc() && salesUserData().active == true && salesUserData().role in ['supervisor', 'sales_rep']);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidFuelPrice(data) {
+      return data.keys().hasAll([
+          'fuelType', 'nameAr', 'unitLabel', 'basePricePerLiter',
+          'minWholesaleLiters', 'emergencyFeeSyp', 'deliveryBaseFeeSyp',
+          'updatedByUid', 'updatedByName', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fuelType', 'nameAr', 'unitLabel', 'basePricePerLiter',
+          'minWholesaleLiters', 'emergencyFeeSyp', 'deliveryBaseFeeSyp',
+          'updatedByUid', 'updatedByName', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.fuelType is string && data.fuelType in ['mazot', 'gas90', 'gas95']
+        && data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 60
+        && data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 30
+        && data.basePricePerLiter is number && data.basePricePerLiter > 0 && data.basePricePerLiter <= 1000000
+        && data.minWholesaleLiters is number && data.minWholesaleLiters >= 100 && data.minWholesaleLiters <= 100000
+        && data.emergencyFeeSyp is number && data.emergencyFeeSyp >= 0 && data.emergencyFeeSyp <= 100000000
+        && data.deliveryBaseFeeSyp is number && data.deliveryBaseFeeSyp >= 0 && data.deliveryBaseFeeSyp <= 100000000
+        && data.updatedByUid is string && data.updatedByUid.size() <= 128 && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100
+        && data.updatedByEmail is string && data.updatedByEmail.size() >= 3 && data.updatedByEmail.size() <= 150
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPriceAuditLog(data) {
+      return data.keys().hasAll([
+          'fuelType', 'fuelNameAr', 'previousPrice', 'newPrice',
+          'previousEmergencyFee', 'newEmergencyFee', 'previousDeliveryFee', 'newDeliveryFee',
+          'reason', 'changedByUid', 'changedByName', 'changedByEmail', 'changedAt'
+        ])
+        && data.keys().hasOnly([
+          'fuelType', 'fuelNameAr', 'previousPrice', 'newPrice',
+          'previousEmergencyFee', 'newEmergencyFee', 'previousDeliveryFee', 'newDeliveryFee',
+          'reason', 'changedByUid', 'changedByName', 'changedByEmail', 'changedAt'
+        ])
+        && data.fuelType is string && data.fuelType in ['mazot', 'gas90', 'gas95']
+        && data.fuelNameAr is string && data.fuelNameAr.size() >= 1 && data.fuelNameAr.size() <= 60
+        && data.previousPrice is number && data.previousPrice >= 0
+        && data.newPrice is number && data.newPrice > 0
+        && data.previousEmergencyFee is number && data.previousEmergencyFee >= 0
+        && data.newEmergencyFee is number && data.newEmergencyFee >= 0
+        && data.previousDeliveryFee is number && data.previousDeliveryFee >= 0
+        && data.newDeliveryFee is number && data.newDeliveryFee >= 0
+        && data.reason is string && data.reason.size() <= 300
+        && data.changedByUid is string && data.changedByUid.size() <= 128 && data.changedByUid == request.auth.uid
+        && data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 100
+        && data.changedByEmail is string && data.changedByEmail.size() >= 3 && data.changedByEmail.size() <= 150
+        && data.changedAt == request.time;
+    }
+
+    function isValidSalesUser(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'region', 'phone', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'region', 'phone', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.role is string && data.role in ['supervisor', 'sales_rep']
+        && data.region is string && data.region.size() <= 80
+        && data.phone is string && data.phone.size() <= 30
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSalesInvite(data) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'region', 'phone', 'active', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'role', 'region', 'phone', 'active', 'createdByUid', 'createdAt'
+        ])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role is string && data.role in ['supervisor', 'sales_rep']
+        && data.region is string && data.region.size() <= 80
+        && data.phone is string && data.phone.size() <= 30
+        && data.active is bool
+        && data.createdByUid is string && data.createdByUid.size() <= 128 && data.createdByUid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'trackingNumber', 'orderType', 'fuelType', 'fuelNameAr', 'quantityLiters',
+          'city', 'address', 'lat', 'lng', 'requestedDeliveryAt', 'emergencyUrgency',
+          'customerName', 'customerCompany', 'customerPhone', 'customerNotes',
+          'otpVerified', 'basePriceSnapshot', 'estimatedSubtotal', 'status',
+          'assignedRepId', 'assignedRepName', 'quoteTotalPrice', 'quoteDeliveryCost',
+          'quoteValidUntil', 'quoteNotes', 'quoteSentAt', 'quoteSentByName',
+          'clientActionType', 'clientActionNote', 'clientActionAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trackingNumber', 'orderType', 'fuelType', 'fuelNameAr', 'quantityLiters',
+          'city', 'address', 'lat', 'lng', 'requestedDeliveryAt', 'emergencyUrgency',
+          'customerName', 'customerCompany', 'customerPhone', 'customerNotes',
+          'otpVerified', 'basePriceSnapshot', 'estimatedSubtotal', 'status',
+          'assignedRepId', 'assignedRepName', 'quoteTotalPrice', 'quoteDeliveryCost',
+          'quoteValidUntil', 'quoteNotes', 'quoteSentAt', 'quoteSentByName',
+          'clientActionType', 'clientActionNote', 'clientActionAt', 'createdAt', 'updatedAt'
+        ])
+        && data.trackingNumber is string && data.trackingNumber.size() <= 16 && data.trackingNumber.matches('^WR-[0-9]{2}-[0-9]{5}$')
+        && data.orderType is string && data.orderType in ['wholesale', 'emergency']
+        && data.fuelType is string && data.fuelType in ['mazot', 'gas90', 'gas95']
+        && data.fuelNameAr is string && data.fuelNameAr.size() >= 1 && data.fuelNameAr.size() <= 60
+        && data.quantityLiters is number && data.quantityLiters >= 500 && data.quantityLiters <= 250000
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.requestedDeliveryAt is string && data.requestedDeliveryAt.size() >= 1 && data.requestedDeliveryAt.size() <= 60
+        && data.emergencyUrgency is string && data.emergencyUrgency.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerCompany is string && data.customerCompany.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 30
+        && data.customerNotes is string && data.customerNotes.size() <= 500
+        && data.otpVerified is bool && data.otpVerified == true
+        && data.basePriceSnapshot is number && data.basePriceSnapshot >= 0
+        && data.estimatedSubtotal is number && data.estimatedSubtotal >= 0
+        && data.status is string && data.status in [
+          'new', 'pricing', 'awaiting_approval', 'accepted',
+          'in_delivery', 'completed', 'rejected', 'revision_requested'
+        ]
+        && data.assignedRepId is string && data.assignedRepId.size() <= 128
+        && data.assignedRepName is string && data.assignedRepName.size() <= 100
+        && data.quoteTotalPrice is number && data.quoteTotalPrice >= 0
+        && data.quoteDeliveryCost is number && data.quoteDeliveryCost >= 0
+        && data.quoteValidUntil is string && data.quoteValidUntil.size() <= 60
+        && data.quoteNotes is string && data.quoteNotes.size() <= 500
+        && data.quoteSentAt is string && data.quoteSentAt.size() <= 60
+        && data.quoteSentByName is string && data.quoteSentByName.size() <= 100
+        && data.clientActionType is string && data.clientActionType.size() <= 40
+        && data.clientActionNote is string && data.clientActionNote.size() <= 400
+        && data.clientActionAt is string && data.clientActionAt.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderTracking(data) {
+      return data.keys().hasAll([
+          'trackingNumber', 'orderType', 'fuelType', 'fuelNameAr', 'quantityLiters',
+          'city', 'requestedDeliveryAt', 'emergencyUrgency', 'customerDisplayLabel',
+          'basePriceSnapshot', 'estimatedSubtotal', 'status', 'assignedRepName',
+          'quoteTotalPrice', 'quoteDeliveryCost', 'quoteValidUntil', 'quoteNotes',
+          'quoteSentAt', 'quoteSentByName', 'clientActionType', 'clientActionNote',
+          'clientActionAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trackingNumber', 'orderType', 'fuelType', 'fuelNameAr', 'quantityLiters',
+          'city', 'requestedDeliveryAt', 'emergencyUrgency', 'customerDisplayLabel',
+          'basePriceSnapshot', 'estimatedSubtotal', 'status', 'assignedRepName',
+          'quoteTotalPrice', 'quoteDeliveryCost', 'quoteValidUntil', 'quoteNotes',
+          'quoteSentAt', 'quoteSentByName', 'clientActionType', 'clientActionNote',
+          'clientActionAt', 'createdAt', 'updatedAt'
+        ])
+        && data.trackingNumber is string && data.trackingNumber.size() <= 16 && data.trackingNumber.matches('^WR-[0-9]{2}-[0-9]{5}$')
+        && data.orderType is string && data.orderType in ['wholesale', 'emergency']
+        && data.fuelType is string && data.fuelType in ['mazot', 'gas90', 'gas95']
+        && data.fuelNameAr is string && data.fuelNameAr.size() >= 1 && data.fuelNameAr.size() <= 60
+        && data.quantityLiters is number && data.quantityLiters >= 500 && data.quantityLiters <= 250000
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.requestedDeliveryAt is string && data.requestedDeliveryAt.size() >= 1 && data.requestedDeliveryAt.size() <= 60
+        && data.emergencyUrgency is string && data.emergencyUrgency.size() <= 40
+        && data.customerDisplayLabel is string && data.customerDisplayLabel.size() >= 1 && data.customerDisplayLabel.size() <= 120
+        && data.basePriceSnapshot is number && data.basePriceSnapshot >= 0
+        && data.estimatedSubtotal is number && data.estimatedSubtotal >= 0
+        && data.status is string && data.status in [
+          'new', 'pricing', 'awaiting_approval', 'accepted',
+          'in_delivery', 'completed', 'rejected', 'revision_requested'
+        ]
+        && data.assignedRepName is string && data.assignedRepName.size() <= 100
+        && data.quoteTotalPrice is number && data.quoteTotalPrice >= 0
+        && data.quoteDeliveryCost is number && data.quoteDeliveryCost >= 0
+        && data.quoteValidUntil is string && data.quoteValidUntil.size() <= 60
+        && data.quoteNotes is string && data.quoteNotes.size() <= 500
+        && data.quoteSentAt is string && data.quoteSentAt.size() <= 60
+        && data.quoteSentByName is string && data.quoteSentByName.size() <= 100
+        && data.clientActionType is string && data.clientActionType.size() <= 40
+        && data.clientActionNote is string && data.clientActionNote.size() <= 400
+        && data.clientActionAt is string && data.clientActionAt.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderEvent(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'status', 'titleAr', 'detailsAr', 'actorName', 'actorRole', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'status', 'titleAr', 'detailsAr', 'actorName', 'actorRole', 'createdAt'
+        ])
+        && data.orderId is string && data.orderId == orderId
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 40
+        && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 140
+        && data.detailsAr is string && data.detailsAr.size() <= 400
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorRole is string && data.actorRole in ['client', 'sales_rep', 'supervisor', 'system']
+        && data.createdAt == request.time;
+    }
+
+    function isValidOrderReminder(data) {
+      return data.keys().hasAll([
+          'orderId', 'customerLabel', 'dueAt', 'note', 'priority', 'done',
+          'assignedRepName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'customerLabel', 'dueAt', 'note', 'priority', 'done',
+          'assignedRepName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId is string && data.orderId.size() <= 16 && data.orderId.matches('^WR-[0-9]{2}-[0-9]{5}$')
+        && data.customerLabel is string && data.customerLabel.size() >= 1 && data.customerLabel.size() <= 120
+        && data.dueAt is string && data.dueAt.size() >= 1 && data.dueAt.size() <= 40
+        && data.note is string && data.note.size() >= 1 && data.note.size() <= 300
+        && data.priority is string && data.priority in ['high', 'normal']
+        && data.done is bool
+        && data.assignedRepName is string && data.assignedRepName.size() <= 100
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCustomerCard(data) {
+      return data.keys().hasAll([
+          'cardNumber', 'customerName', 'customerCompany', 'customerPhone', 'city',
+          'walletType', 'allowedFuelTypes', 'status',
+          'balanceSyp', 'reservedSyp', 'creditLimitSyp', 'literBalance',
+          'notes', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cardNumber', 'customerName', 'customerCompany', 'customerPhone', 'city',
+          'walletType', 'allowedFuelTypes', 'status',
+          'balanceSyp', 'reservedSyp', 'creditLimitSyp', 'literBalance',
+          'notes', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.cardNumber is string && data.cardNumber.size() <= 16 && data.cardNumber.matches('^TC-[0-9]{2}-[0-9]{5}$')
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerCompany is string && data.customerCompany.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 30
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.walletType is string && data.walletType in ['prepaid_cash', 'liter_quota', 'credit_limit']
+        && data.allowedFuelTypes is string && data.allowedFuelTypes in ['all', 'mazot', 'gas90', 'gas95']
+        && data.status is string && data.status in ['active', 'frozen', 'suspended']
+        && data.balanceSyp is number && data.balanceSyp >= 0
+        && data.reservedSyp is number && data.reservedSyp >= 0
+        && data.creditLimitSyp is number && data.creditLimitSyp >= 0
+        && data.literBalance is number && data.literBalance >= 0
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll([
+          'cardNumber', 'customerLabel', 'txType', 'amountSyp', 'liters',
+          'balanceBeforeSyp', 'balanceAfterSyp', 'reservedBeforeSyp', 'reservedAfterSyp',
+          'orderRef', 'invoiceRef', 'paymentMethod', 'note',
+          'createdByUid', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'cardNumber', 'customerLabel', 'txType', 'amountSyp', 'liters',
+          'balanceBeforeSyp', 'balanceAfterSyp', 'reservedBeforeSyp', 'reservedAfterSyp',
+          'orderRef', 'invoiceRef', 'paymentMethod', 'note',
+          'createdByUid', 'createdByName', 'createdAt'
+        ])
+        && data.cardNumber is string && data.cardNumber.size() <= 16 && data.cardNumber.matches('^TC-[0-9]{2}-[0-9]{5}$')
+        && data.customerLabel is string && data.customerLabel.size() >= 1 && data.customerLabel.size() <= 120
+        && data.txType is string && data.txType in ['topup', 'hold', 'settle', 'release', 'refund', 'adjustment']
+        && data.amountSyp is number && data.amountSyp >= 0
+        && data.liters is number && data.liters >= 0
+        && data.balanceBeforeSyp is number && data.balanceBeforeSyp >= 0
+        && data.balanceAfterSyp is number && data.balanceAfterSyp >= 0
+        && data.reservedBeforeSyp is number && data.reservedBeforeSyp >= 0
+        && data.reservedAfterSyp is number && data.reservedAfterSyp >= 0
+        && data.orderRef is string && data.orderRef.size() <= 20
+        && data.invoiceRef is string && data.invoiceRef.size() <= 60
+        && data.paymentMethod is string && data.paymentMethod.size() <= 40
+        && data.note is string && data.note.size() <= 300
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt == request.time;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Fuel Prices (Public non-PII pricing catalog; writable only by Supervisors)
+    match /fuel_prices/{fuelId} {
+      allow get: if isValidFuelId(fuelId);
+      allow list: if resource.data.fuelType in ['mazot', 'gas90', 'gas95'];
+      allow create, update: if isSupervisor() && isValidFuelId(fuelId) && isValidFuelPrice(incoming()) && incoming().fuelType == fuelId;
+      allow delete: if false;
+    }
+
+    // 2. Price Audit Logs (Readable by Sales Team, writable only by Supervisors on create)
+    match /price_audit_logs/{logId} {
+      allow get: if isSalesTeam() && isValidId(logId);
+      allow list: if isSalesTeam() && resource.data.fuelType in ['mazot', 'gas90', 'gas95'];
+      allow create: if isSupervisor() && isValidId(logId) && isValidPriceAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // 3. Sales Team Accounts (PII isolated: self or supervisor can read; supervisor or invited user can write)
+    match /sales_users/{userId} {
+      allow get: if isValidId(userId) && (isSupervisor() || (isVerifiedUser() && request.auth.uid == userId));
+      allow list: if isSalesTeam() && resource.data.role in ['supervisor', 'sales_rep'];
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidSalesUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && (
+          isSupervisor()
+          || (
+            request.auth.uid == userId
+            && isBootstrappedSupervisor()
+            && incoming().role == 'supervisor'
+          )
+          || (
+            request.auth.uid == userId
+            && exists(/databases/$(database)/documents/sales_invites/$(request.auth.token.email))
+            && get(/databases/$(database)/documents/sales_invites/$(request.auth.token.email)).data.active == true
+            && incoming().role == get(/databases/$(database)/documents/sales_invites/$(request.auth.token.email)).data.role
+            && incoming().email == request.auth.token.email
+          )
+        );
+      allow update: if isSupervisor() && isValidId(userId) && isValidSalesUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'region', 'phone', 'active', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 4. Sales Invites (Pre-authorized sales emails managed by Supervisors)
+    match /sales_invites/{inviteId} {
+      allow get: if isValidEmailId(inviteId) && (isSupervisor() || (isVerifiedUser() && request.auth.token.email == inviteId));
+      allow list: if isSupervisor() && resource.data.role in ['supervisor', 'sales_rep'];
+      allow create, update: if isSupervisor() && isValidEmailId(inviteId) && isValidSalesInvite(incoming()) && incoming().email == inviteId;
+      allow delete: if isSupervisor() && isValidEmailId(inviteId);
+    }
+
+    // 5. Wholesale & Emergency Orders (Full PII isolated to Sales Team; guests can create atomically & sync approval)
+    match /orders/{orderId} {
+      allow get: if isSalesTeam() && isValidTrackingId(orderId);
+      allow list: if isSalesTeam() && resource.data.orderType in ['wholesale', 'emergency'];
+
+      allow create: if isValidTrackingId(orderId)
+        && isValidOrder(incoming())
+        && incoming().trackingNumber == orderId
+        && incoming().createdAt == request.time
+        && (
+          isSalesTeam()
+          || (
+            incoming().status == 'new'
+            && incoming().assignedRepId == ''
+            && incoming().assignedRepName == ''
+            && incoming().quoteTotalPrice == 0
+            && incoming().quoteDeliveryCost == 0
+            && incoming().clientActionType == ''
+          )
+        )
+        && existsAfter(/databases/$(database)/documents/order_tracking/$(orderId));
+
+      allow update: if isValidTrackingId(orderId)
+        && isValidOrder(incoming())
+        && incoming().trackingNumber == existing().trackingNumber
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action A: Supervisor override / status & assignment & quotation
+          (
+            isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedRepId', 'assignedRepName',
+              'quoteTotalPrice', 'quoteDeliveryCost', 'quoteValidUntil',
+              'quoteNotes', 'quoteSentAt', 'quoteSentByName', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/order_tracking/$(orderId)).data.status == incoming().status
+            && getAfter(/databases/$(database)/documents/order_tracking/$(orderId)).data.quoteTotalPrice == incoming().quoteTotalPrice
+          )
+          ||
+          // Action B: Sales Rep workflow (must not modify terminal states completed/rejected)
+          (
+            isSalesTeam()
+            && !(existing().status in ['completed', 'rejected'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedRepId', 'assignedRepName',
+              'quoteTotalPrice', 'quoteDeliveryCost', 'quoteValidUntil',
+              'quoteNotes', 'quoteSentAt', 'quoteSentByName', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/order_tracking/$(orderId)).data.status == incoming().status
+            && getAfter(/databases/$(database)/documents/order_tracking/$(orderId)).data.quoteTotalPrice == incoming().quoteTotalPrice
+          )
+          ||
+          // Action C: Client digital approval / revision request synced from order_tracking
+          (
+            existing().status == 'awaiting_approval'
+            && incoming().status in ['accepted', 'revision_requested']
+            && incoming().clientActionType == incoming().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'clientActionType', 'clientActionNote', 'clientActionAt', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/order_tracking/$(orderId)).data.status == incoming().status
+          )
+        );
+
+      allow delete: if false;
+
+      match /timeline/{eventId} {
+        allow get: if isSalesTeam() && isValidTrackingId(orderId) && isValidId(eventId);
+        allow list: if isSalesTeam() && isValidTrackingId(orderId) && resource.data.orderId == orderId;
+        allow create: if isValidTrackingId(orderId) && isValidId(eventId)
+          && isValidOrderEvent(incoming(), orderId)
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+          && (isSalesTeam() || incoming().actorRole in ['client', 'system']);
+        allow update, delete: if false;
+      }
+    }
+
+    // 6. Client Non-PII Order Tracking & Digital Approval
+    match /order_tracking/{orderId} {
+      allow get: if isValidTrackingId(orderId);
+      allow list: if isSalesTeam() && resource.data.orderType in ['wholesale', 'emergency'];
+
+      allow create: if isValidTrackingId(orderId)
+        && isValidOrderTracking(incoming())
+        && incoming().trackingNumber == orderId
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+
+      allow update: if isValidTrackingId(orderId)
+        && isValidOrderTracking(incoming())
+        && incoming().trackingNumber == existing().trackingNumber
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedRepName', 'quoteTotalPrice', 'quoteDeliveryCost',
+              'quoteValidUntil', 'quoteNotes', 'quoteSentAt', 'quoteSentByName', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isSalesTeam()
+            && !(existing().status in ['completed', 'rejected'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignedRepName', 'quoteTotalPrice', 'quoteDeliveryCost',
+              'quoteValidUntil', 'quoteNotes', 'quoteSentAt', 'quoteSentByName', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            existing().status == 'awaiting_approval'
+            && incoming().status in ['accepted', 'revision_requested']
+            && incoming().clientActionType == incoming().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'clientActionType', 'clientActionNote', 'clientActionAt', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == incoming().status
+          )
+        );
+
+      allow delete: if false;
+
+      match /timeline/{eventId} {
+        allow get: if isValidTrackingId(orderId) && isValidId(eventId);
+        allow list: if isValidTrackingId(orderId) && resource.data.orderId == orderId;
+        allow create: if isValidTrackingId(orderId) && isValidId(eventId)
+          && isValidOrderEvent(incoming(), orderId)
+          && existsAfter(/databases/$(database)/documents/order_tracking/$(orderId))
+          && (isSalesTeam() || incoming().actorRole in ['client', 'system']);
+        allow update, delete: if false;
+      }
+    }
+
+    // 7. Shared Sales Team Order Reminders
+    match /order_reminders/{reminderId} {
+      allow get: if isSalesTeam() && isValidId(reminderId);
+      allow list: if isSalesTeam() && resource.data.priority in ['high', 'normal'];
+      allow create: if isSalesTeam() && isValidId(reminderId)
+        && isValidOrderReminder(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId));
+      allow update: if isSalesTeam() && isValidId(reminderId)
+        && isValidOrderReminder(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['done', 'dueAt', 'note', 'priority', 'assignedRepName', 'updatedAt']);
+      allow delete: if isSalesTeam() && isValidId(reminderId)
+        && (isSupervisor() || existing().createdByUid == request.auth.uid);
+    }
+
+    // 8. Automated Fuel Cards & Customer Wallets (Sales team reads balances; only Supervisors modify)
+    match /customer_cards/{cardId} {
+      allow get: if isSalesTeam() && isValidCardId(cardId);
+      allow list: if isSalesTeam() && resource.data.status in ['active', 'frozen', 'suspended'];
+      allow create: if isSupervisor() && isValidCardId(cardId)
+        && isValidCustomerCard(incoming())
+        && incoming().cardNumber == cardId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isSupervisor() && isValidCardId(cardId)
+        && isValidCustomerCard(incoming())
+        && incoming().cardNumber == existing().cardNumber
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'customerCompany', 'customerPhone', 'city',
+          'walletType', 'allowedFuelTypes', 'status',
+          'balanceSyp', 'reservedSyp', 'creditLimitSyp', 'literBalance',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 9. Immutable Financial Wallet Ledger (Sales team reads; Supervisors append only)
+    match /wallet_transactions/{txId} {
+      allow get: if isSalesTeam() && isValidId(txId);
+      allow list: if isSalesTeam() && resource.data.txType in ['topup', 'hold', 'settle', 'release', 'refund', 'adjustment'];
+      allow create: if isSupervisor() && isValidId(txId)
+        && isValidWalletTransaction(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/customer_cards/$(incoming().cardNumber));
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "مقارنة وتحليل تصور تطبيق طيبة للمحروقات",
+  "description": "أداة تحليل ومقارنة مرئية ثلاثية لشركة طيبة للمحروقات بين ملف التصميم الأصلي  وتصور مطور الويب والتصور الصحيح المطلوب مع حصر النواقص.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
