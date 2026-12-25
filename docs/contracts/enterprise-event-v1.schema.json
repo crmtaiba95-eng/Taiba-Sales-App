@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:taiba:enterprise:event-envelope:v1",
+  "title": "TAIBA Enterprise ERP event envelope v1 — proposed",
+  "description": "Common integration envelope only. Domain-specific payload schemas are required before integration. No personal or confidential data in metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "schemaVersion", "occurredAt", "source", "companyId", "branchId", "correlationId", "aggregate", "payload"],
+  "properties": {
+    "eventId": {"type": "string", "format": "uuid"},
+    "eventType": {"type": "string", "pattern": "^(sales|procurement|admin|finance|core|inventory)\\.[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$", "maxLength": 120},
+    "schemaVersion": {"const": 1},
+    "occurredAt": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "source": {"enum": ["sales", "procurement", "admin", "finance", "core", "inventory"]},
+    "companyId": {"type": "string", "minLength": 1, "maxLength": 100},
+    "branchId": {"type": "string", "minLength": 1, "maxLength": 100},
+    "correlationId": {"type": "string", "format": "uuid"},
+    "causationId": {"type": "string", "format": "uuid"},
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "version"],
+      "properties": {
+        "type": {"type": "string", "minLength": 1, "maxLength": 80},
+        "id": {"type": "string", "minLength": 1, "maxLength": 100},
+        "version": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      }
+    },
+    "payload": {"type": "object", "description": "Validated separately against a versioned domain schema; never use this envelope as the only validation."}
+  }
+}
