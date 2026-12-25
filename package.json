@@ -1,7 +1,7 @@
 {
   "name": "taiba-sales-erp",
   "private": true,
-  "version": "1.0.0-dev.3",
+  "version": "1.0.0-dev.4",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
@@ -13,7 +13,10 @@
     "build:pilot": "vite build --config pilot.config.ts",
     "pilot": "node --experimental-strip-types server/pilot/start.ts",
     "test:pilot": "node --experimental-strip-types --test server/pilot/*.test.ts",
-    "erp": "node --experimental-strip-types server/pilot/start.ts --enterprise"
+    "erp": "node --experimental-strip-types server/pilot/start.ts --enterprise",
+    "erp:account": "node --experimental-strip-types server/secure/account.ts",
+    "erp:secure": "node --experimental-strip-types server/secure/start.ts",
+    "test:secure": "node --experimental-strip-types --test server/secure/*.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

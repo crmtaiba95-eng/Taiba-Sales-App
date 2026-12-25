@@ -1,0 +1,11 @@
+import type {Role} from './contract.ts';
+export const demoBranches=[{id:'DEMO-DAM',name:'فرع دمشق التجريبي'},{id:'DEMO-ALEP',name:'فرع حلب التجريبي'}] as const;
+export type BranchId=typeof demoBranches[number]['id'];
+export const accountRoles=['sales','dispatch','finance','audit'] as const satisfies readonly Role[];
+export type AccountRole=typeof accountRoles[number];
+export type Identity={userId:string;username:string;role:AccountRole;branchId:BranchId;branchName:string};
+export type LoginRequest={username:string;password:string;branchId:BranchId};
+export type LoginResult={token:string;identity:Identity};
+export const branchName=(id:BranchId)=>demoBranches.find(b=>b.id===id)!.name;
+export const isBranch=(id:unknown):id is BranchId=>demoBranches.some(b=>b.id===id);
+export const isAccountRole=(role:unknown):role is AccountRole=>accountRoles.some(r=>r===role);

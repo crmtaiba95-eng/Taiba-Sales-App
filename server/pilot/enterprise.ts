@@ -58,9 +58,11 @@ CREATE TRIGGER immutable_order_link BEFORE UPDATE OF customerId,repId,repName,wa
 
 export class Enterprise {
  private readonly db:DatabaseSync;
- constructor(db:DatabaseSync){this.db=db}
+ private readonly actorId?:()=>string;
+ constructor(db:DatabaseSync,actorId?:()=>string){this.db=db;this.actorId=actorId}
  initialize(at:string){
   this.db.exec(schema);
+  if(this.actorId)this.db.exec("ALTER TABLE master_events ADD COLUMN actorId TEXT NOT NULL DEFAULT 'system:seed'; ALTER TABLE wallet_entries ADD COLUMN actorId TEXT NOT NULL DEFAULT 'system:seed';");
   // Opening examples are generated reference records, not real company data.
   const rep=uid('REP'),customer=uid('CUST'),vehicle=uid('VEH'),driver=uid('DRV');
   this.db.prepare('INSERT INTO representatives VALUES(?,?,?)').run(rep,'مندوب تجريبي 01',at);
@@ -81,10 +83,12 @@ export class Enterprise {
   return this.db.prepare('SELECT * FROM '+table+' ORDER BY '+sort).all().map(x=>({...x})) as T[];
  }
  private event(entityType:string,entityId:string,action:string,actor:Role,at:string,detail:unknown){
-  this.db.prepare('INSERT INTO master_events(entityType,entityId,action,actor,at,detail) VALUES(?,?,?,?,?,?)').run(entityType,entityId,action,actor,at,JSON.stringify(detail))
+  if(this.actorId)this.db.prepare('INSERT INTO master_events(entityType,entityId,action,actor,at,detail,actorId) VALUES(?,?,?,?,?,?,?)').run(entityType,entityId,action,actor,at,JSON.stringify(detail),this.actorId());
+  else this.db.prepare('INSERT INTO master_events(entityType,entityId,action,actor,at,detail) VALUES(?,?,?,?,?,?)').run(entityType,entityId,action,actor,at,JSON.stringify(detail))
  }
  private entry(w:Wallet,actor:Role,action:WalletEntry['action'],amount:number,at:string,orderId:string|null=null,reference:string|null=null){
-  this.db.prepare('INSERT INTO wallet_entries(walletId,orderId,action,amount,balanceAfter,reservedAfter,debtAfter,actor,reference,at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(w.id,orderId,action,amount,w.balance,w.reserved,w.debt,actor,reference,at)
+  if(this.actorId)this.db.prepare('INSERT INTO wallet_entries(walletId,orderId,action,amount,balanceAfter,reservedAfter,debtAfter,actor,reference,at,actorId) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(w.id,orderId,action,amount,w.balance,w.reserved,w.debt,actor,reference,at,this.actorId());
+  else this.db.prepare('INSERT INTO wallet_entries(walletId,orderId,action,amount,balanceAfter,reservedAfter,debtAfter,actor,reference,at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(w.id,orderId,action,amount,w.balance,w.reserved,w.debt,actor,reference,at)
  }
  private wallet(id:unknown){return this.get<Wallet>('wallets',id,'المحفظة')}
  private updateWallet(w:Wallet,next:{balance?:number;reserved?:number;debt?:number}){

@@ -51,11 +51,15 @@ export class PilotStore {
  private db:DatabaseSync;
  private readonly clock:()=>Date;
  private readonly enterprise:Enterprise|null;
- constructor(path:string,clock:()=>Date=()=>new Date(),mode:'pilot'|'enterprise'='pilot'){
+ private readonly secure:boolean;
+ private actorId:string|null=null;
+ constructor(path:string,clock:()=>Date=()=>new Date(),mode:'pilot'|'enterprise'|'secure'='pilot',branchId?:string){
   this.clock=clock;
   this.db=new DatabaseSync(path);
-  this.enterprise=mode==='enterprise'?new Enterprise(this.db):null;
-  const expected=mode==='enterprise'?2:1;
+  this.secure=mode==='secure';
+  if(this.secure&&!branchId){this.db.close();throw new Error('Secure pilot requires branch identity')}
+  this.enterprise=mode==='pilot'?null:new Enterprise(this.db,this.secure?()=>this.actorId??'system:seed':undefined);
+  const expected=mode==='secure'?3:mode==='enterprise'?2:1;
   try{
    this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
    this.tx(()=>{
@@ -64,6 +68,7 @@ export class PilotStore {
     if((v!==0&&v!==expected)||(v===expected&&appId!==1413564752)||(v===0&&(appId!==0||this.db.prepare("SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1").get())))throw new Error('Not a TAIBA pilot database; refusing to initialize or modify it');
     if(v===0){
      this.db.exec(schema);
+     if(this.secure){this.db.exec("ALTER TABLE audit ADD COLUMN actorId TEXT NOT NULL DEFAULT 'system:seed'; CREATE TABLE workspace_identity(branchId TEXT PRIMARY KEY);");this.db.prepare('INSERT INTO workspace_identity VALUES(?)').run(branchId!);}
      const prices=[120,135,150], quantities=[65000,35000,35000];
      for(let i=0;i<fuels.length;i++){
       this.db.prepare('INSERT INTO products VALUES (?,?,?)').run(fuels[i],prices[i],'PILOT-PRICE-1');
@@ -72,6 +77,7 @@ export class PilotStore {
      if(this.enterprise)this.enterprise.initialize(this.clock().toISOString());
      this.db.exec('PRAGMA application_id=1413564752; PRAGMA user_version='+expected);
     }
+    if(this.secure&&this.db.prepare('SELECT branchId FROM workspace_identity').get()?.branchId!==branchId)throw new Error('Branch identity mismatch');
    });
    this.db.exec('PRAGMA journal_mode=WAL;');
   }catch(e){this.db.close();throw e}
@@ -85,20 +91,23 @@ export class PilotStore {
   const row=this.db.prepare('SELECT * FROM orders WHERE id=?').get(id) as Order|undefined;
   return row?{...row}:reject('الطلب غير موجود.',404);
  }
- private runOnce<T>(actor:Role,key:unknown,body:unknown,work:()=>T):T{
-  const k=keyValue(key),hash=fingerprint(body);
-  return this.tx(()=>{
-   const old=this.db.prepare('SELECT fingerprint,result FROM requests WHERE actor=? AND key=?').get(actor,k) as {fingerprint:string,result:string}|undefined;
+ private runOnce<T>(actor:Role,key:unknown,body:unknown,work:()=>T,actorId?:string):T{
+  if(this.secure&&(!actorId||actor==='operator'))return reject('يتطلب الإجراء حساباً فردياً مخولاً.',403);
+  const scope=this.secure?'user:'+actorId+':'+actor:actor,k=keyValue(key),hash=fingerprint(body);
+  const previous=this.actorId;this.actorId=actorId??null;
+  try{return this.tx(()=>{
+   const old=this.db.prepare('SELECT fingerprint,result FROM requests WHERE actor=? AND key=?').get(scope,k) as {fingerprint:string,result:string}|undefined;
    if(old){if(old.fingerprint!==hash)return reject('استُخدم معرف العملية لمحتوى مختلف.',409);return JSON.parse(old.result)}
    const result=work();
-   this.db.prepare('INSERT INTO requests VALUES (?,?,?,?)').run(actor,k,hash,JSON.stringify(result));
+   this.db.prepare('INSERT INTO requests VALUES (?,?,?,?)').run(scope,k,hash,JSON.stringify(result));
    return result;
-  })
+  })}finally{this.actorId=previous}
  }
  private event(actor:Role,action:string,prev:State|null,o:Order,at:string,detail:unknown){
-  this.db.prepare('INSERT INTO audit(orderId,action,actor,fromState,toState,version,at,detail) VALUES(?,?,?,?,?,?,?,?)').run(o.id,action,actor,prev,o.state,o.version,at,JSON.stringify(detail));
+  if(this.secure)this.db.prepare('INSERT INTO audit(orderId,action,actor,fromState,toState,version,at,detail,actorId) VALUES(?,?,?,?,?,?,?,?,?)').run(o.id,action,actor,prev,o.state,o.version,at,JSON.stringify(detail),this.actorId!);
+  else this.db.prepare('INSERT INTO audit(orderId,action,actor,fromState,toState,version,at,detail) VALUES(?,?,?,?,?,?,?,?)').run(o.id,action,actor,prev,o.state,o.version,at,JSON.stringify(detail));
  }
- create(actor:Role,key:unknown,input:unknown):Order{
+ create(actor:Role,key:unknown,input:unknown,actorId?:string):Order{
   if(!canCreate(actor))return reject('لا صلاحية لإنشاء الطلب.',403);
   const b=record(input);
   const fuel=b.fuel as Fuel;
@@ -114,9 +123,9 @@ export class PilotStore {
     this.db.prepare("INSERT INTO orders(id,client,city,fuel,liters,state,version,createdAt,updatedAt) VALUES(?,?,?,?,?,'draft',1,?,?)").run(id,client,city,fuel,liters,now,now);
    }
    const order=this.get(id);this.event(actor,'create',null,order,now,{fuel,liters,...(this.enterprise?{customerId:order.customerId,repId:order.repId,walletId:order.walletId}:{})});return order;
-  });
+  },actorId);
  }
- command(actor:Role,key:unknown,id:string,input:unknown):Order{
+ command(actor:Role,key:unknown,id:string,input:unknown,actorId?:string):Order{
   const b=record(input),action=b.action as Action;
   if(!actions.includes(action))return reject('أمر غير معروف.');
   const expectedVersion=integer(b.expectedVersion,'إصدار الطلب',1,Number.MAX_SAFE_INTEGER);
@@ -192,13 +201,13 @@ export class PilotStore {
    const changed=this.enterprise?this.db.prepare('UPDATE orders SET state=?,version=?,quoteRevision=?,unitPrice=?,quoteExpires=?,acceptanceRef=?,dispatchRef=?,deliveryRef=?,actualLiters=?,paid=?,updatedAt=?,walletCovered=? WHERE id=? AND version=?').run(...args,o.walletCovered??0,id,expectedVersion):this.db.prepare('UPDATE orders SET state=?,version=?,quoteRevision=?,unitPrice=?,quoteExpires=?,acceptanceRef=?,dispatchRef=?,deliveryRef=?,actualLiters=?,paid=?,updatedAt=? WHERE id=? AND version=?').run(...args,id,expectedVersion);
    if(changed.changes!==1)return reject('تعارض إصدار الطلب.',409);
    this.event(actor,action,original.state,o,now,detail);return o;
-  });
+  },actorId);
  }
- master(actor:Role,key:unknown,input:unknown):{id:string}{
+ master(actor:Role,key:unknown,input:unknown,actorId?:string):{id:string}{
   const b=record(input);
   if(!this.enterprise)return reject('هذه الوحدة غير متاحة في الإصدار السابق.',404);
   if(!canMaster(actor,String(b.action??'')))return reject('لا صلاحية لهذا الإجراء.',403);
-  return this.runOnce(actor,key,{kind:'master',input:b},()=>this.enterprise!.master(actor,b,this.clock().toISOString()));
+  return this.runOnce(actor,key,{kind:'master',input:b},()=>this.enterprise!.master(actor,b,this.clock().toISOString()),actorId);
  }
  snapshot(role:Role):Snapshot{
   // Consistent single-branch pilot snapshot; never use for multi-tenant production.
